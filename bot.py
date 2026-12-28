@@ -139,6 +139,13 @@ JSON: {{"slides":[{{"headline":"","highlight":"","text":"","image_prompt":""}}],
     slides = post["slides"]
     if not 3 <= len(slides) <= 4:
         return None
+    needed = ("headline", "text", "image_prompt")
+    if not post.get("caption") or any(not s.get(k) for s in slides for k in needed):
+        print("यह खबर छोड़ी: Gemini का जवाब अधूरा")
+        return None
+    tags = post.get("hashtags")
+    if not isinstance(tags, list) or not tags:
+        post["hashtags"] = ["#PravahTimes", "#HindiNews"]
     all_text = json.dumps(post, ensure_ascii=False)
     if blocked(all_text):
         return None
