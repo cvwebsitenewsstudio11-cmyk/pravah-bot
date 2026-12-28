@@ -102,6 +102,7 @@ court cases against individuals, war, military action, government crackdowns, bo
 promotions, opinion pieces.
 A story is allowed ONLY if at least two DIFFERENT sources report the same event
 (Hindi and English headlines can match each other).
+Put ids together ONLY if they report the exact same event, not merely the same topic or person.
 Already posted, do not repeat these events: {json.dumps(recent_titles, ensure_ascii=False)}
 Return JSON: {{"stories": [{{"ids": [all headline ids about this event], "why": "..."}}]}}
 
@@ -123,6 +124,8 @@ def write_post(group):
 इससे हिंदी इंस्टाग्राम कैरोसेल बनाओ।
 नियम:
 - सिर्फ़ वही तथ्य, संख्या और नाम लिखो जो स्रोतों में साफ़ हैं। कुछ अपनी तरफ़ से मत जोड़ो।
+- पूरी पोस्ट सिर्फ़ एक ही घटना पर हो। कोई स्रोत दूसरी घटना का हो तो उसे छोड़ दो।
+- हर स्लाइड उसी घटना की नई और ठोस जानकारी दे, बात दोहराओ मत।
 - पूरी तरह अपने शब्दों में लिखो। सनसनी या झूठा दावा नहीं।
 - 3 या 4 स्लाइड, कहानी क्रम से: क्या हुआ, फिर क्या हुआ या कैसे, क्यों मायने रखता है, आगे क्या।
   तथ्य कम हों तो 3 ही रखो।
@@ -131,8 +134,10 @@ def write_post(group):
 - पहली headline जिज्ञासा जगाए, पर पूरी तरह सच हो।
 - image_prompt अंग्रेज़ी में: उस स्लाइड से जुड़ा प्रतीकात्मक editorial illustration।
   कोई असली व्यक्ति, चेहरा, लिखावट, झंडा, लोगो या हिंसा नहीं।
-- caption 2-4 वाक्य, अंत में पाठक से एक सवाल। hashtags 2 या 3।
-JSON: {{"slides":[{{"headline":"","highlight":"","text":"","image_prompt":""}}],"caption":"","hashtags":["#..."]}}
+- caption 2-4 वाक्य, अंत में पाठक से एक सवाल। खबर के अनुसार 1 या 2 इमोजी। hashtags 2 या 3।
+- हर स्लाइड में wiki: उस स्लाइड से सीधे जुड़े व्यक्ति, जगह, संस्था, इमारत या वस्तु के
+  अंग्रेज़ी Wikipedia लेख का नाम, जो स्रोतों में आया हो। हर स्लाइड में अलग रखो। पक्का न हो तो खाली।
+JSON: {{"slides":[{{"headline":"","highlight":"","text":"","image_prompt":"","wiki":""}}],"caption":"","hashtags":["#..."]}}
 
 स्रोत: {facts}"""
     post = gemini(prompt)
@@ -167,8 +172,11 @@ DRAFT: {all_text}""")
 
 def caption(post):
     tags = " ".join(post["hashtags"][:3])
-    return (f'{post["caption"]}\n\nस्रोत: {", ".join(post["sources"])}\n'
-            f'चित्र AI से बने प्रतीकात्मक चित्र हैं।\n\n{tags}')[:2200]
+    notes = [f"स्लाइड {n} {c}" for n, c in enumerate(post["photo_credits"], 1) if c]
+    if None in post["photo_credits"]:
+        notes.append("AI चित्र वाली स्लाइड के चित्र प्रतीकात्मक हैं।")
+    note = "\n".join(notes)
+    return f'{post["caption"]}\n\n{tags}\n\n{note}'[:2200]
 
 # ==================== 2) तस्वीर और डिज़ाइन ====================
 ASSETS = Path(__file__).parent / "assets"
@@ -190,6 +198,39 @@ def flux(prompt):
                       json={"prompt": (STYLE + prompt)[:2048], "steps": 4})
     r.raise_for_status()
     return "data:image/jpeg;base64," + r.json()["result"]["image"]
+
+
+def leader_photo(name):
+    """Wikipedia लेख की खुले लाइसेंस वाली फ़ोटो और श्रेय। न मिले तो None।"""
+    ua = {"User-Agent": "PravahBot/1.0 (https://pravahtimes.com)"}
+
+    def query(site, **params):
+        params.update(action="query", format="json", formatversion=2)
+        r = requests.get(f"https://{site}/w/api.php", params=params, headers=ua, timeout=30)
+        r.raise_for_status()
+        return r.json()["query"]["pages"][0]
+
+    try:
+        file = query("en.wikipedia.org", titles=name, redirects=1,
+                     prop="pageimages", piprop="name")["pageimage"]
+        info = query("commons.wikimedia.org", titles=f"File:{file}", prop="imageinfo",
+                     iiprop="url|extmetadata", iiurlwidth=1280)["imageinfo"][0]
+        if not file.lower().endswith((".jpg", ".jpeg")):  # लोगो, नक्शे, झंडे नहीं
+            return None
+        meta = info["extmetadata"]
+        licence = meta.get("LicenseShortName", {}).get("value", "")
+        if not licence.startswith(("CC BY", "CC0", "Public domain", "GODL")):
+            return None
+        r = requests.get(info["thumburl"], headers=ua, timeout=60)
+        r.raise_for_status()
+    except (requests.RequestException, KeyError, IndexError, ValueError) as e:
+        print(f"असली फ़ोटो नहीं मिली ({type(e).__name__}), AI चित्र लगेगा")
+        return None
+    artist = html.unescape(re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", "")))
+    artist = " ".join(artist.split())[:60]
+    credit = "फ़ाइल फ़ोटो: " + ", ".join(x for x in (artist, licence, "Wikimedia Commons") if x)
+    mime = r.headers.get("Content-Type", "image/jpeg")
+    return f"data:{mime};base64," + base64.b64encode(r.content).decode(), credit
 
 
 def _asset(name, url):
@@ -235,19 +276,19 @@ def _headline(slide):
     return title.replace(key, f"<em>{key}</em>", 1) if key and key in title else title
 
 
-def page_html(slide, image, n, total, css, logo):
+def page_html(slide, image, n, total, css, logo, credit=None):
     more = "स्वाइप करें ➜" if n < total else "फ़ॉलो करें +"
     dots = "".join(f'<i class="{"on" if i == n else ""}"></i>' for i in range(1, total + 1))
     return f"""<!doctype html><meta charset="utf-8"><style>{css}
 *{{margin:0;box-sizing:border-box}}
 body{{width:1080px;height:1350px;overflow:hidden;position:relative;background:#170f3d;color:#fff;
      font-family:Body,'Noto Sans Devanagari',sans-serif}}
-.pic{{position:absolute;top:0;left:0;width:1080px;height:880px;background:url('{image}') center/cover}}
+.pic{{position:absolute;top:0;left:0;width:1080px;height:880px;background:url('{image}') {"center 20%" if credit else "center"}/cover}}
 .logo{{position:absolute;top:36px;left:36px;background:#fff;border-radius:20px;padding:10px 14px;
      box-shadow:0 8px 28px #0006}}
 .logo img{{display:block;height:100px;max-width:340px;object-fit:contain}}
 .logo.text{{color:#c8102e;font:700 42px Head,'Noto Sans Devanagari';padding:8px 26px}}
-.ai{{position:absolute;top:40px;right:36px;font-size:22px;background:#0009;padding:2px 16px;border-radius:30px}}
+.ai{{position:absolute;top:40px;right:36px;max-width:600px;text-align:right;font-size:22px;background:#0009;padding:2px 16px;border-radius:30px}}
 .card{{position:absolute;left:0;right:0;top:810px;bottom:0;border-radius:52px 52px 0 0;
      background:linear-gradient(150deg,#24145c 0%,#170f3d 55%,#4a0f45 100%);box-shadow:0 -14px 40px #0007}}
 .card:before{{content:'';position:absolute;top:-6px;left:60px;width:200px;height:12px;border-radius:12px;
@@ -262,7 +303,7 @@ footer span{{width:300px}}
 footer b{{background:linear-gradient(90deg,#ffd60a,#ff9f1c);color:#1b1140;border-radius:40px;padding:2px 30px}}
 .dots{{display:flex;gap:12px}} .dots i{{width:14px;height:14px;border-radius:14px;background:#ffffff4d}}
 .dots i.on{{width:46px;background:#ffd60a}}
-</style><body><div class="pic"></div>{logo}<div class="ai">AI चित्र</div>
+</style><body><div class="pic"></div>{logo}<div class="ai">{html.escape(credit or "AI चित्र")}</div>
 <div class="card"><div class="box"><h1>{_headline(slide)}</h1><p>{html.escape(slide["text"])}</p></div>
 <footer><span>pravahtimes.com</span><div class="dots">{dots}</div><b>{more}</b></footer></div>"""
 
@@ -274,7 +315,7 @@ while(b.scrollHeight>b.clientHeight && size(p)>28){h.style.fontSize=(size(h)-3)+
 p.style.fontSize=(size(p)-1)+'px';} return b.scrollHeight<=b.clientHeight; }"""
 
 
-def render(slides, images, out_dir):
+def render(slides, images, out_dir, credits):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -283,7 +324,7 @@ def render(slides, images, out_dir):
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1080, "height": 1350})
         for n, (slide, image) in enumerate(zip(slides, images), 1):
-            page.set_content(page_html(slide, image, n, len(slides), css, logo), wait_until="load")
+            page.set_content(page_html(slide, image, n, len(slides), css, logo, credits[n - 1]), wait_until="load")
             page.evaluate("document.fonts.ready")
             if not page.evaluate(FIT):
                 raise ValueError("स्लाइड का टेक्स्ट बहुत लंबा है")
@@ -415,9 +456,20 @@ def main():
         print("कोई खबर कसौटी पर खरी नहीं उतरी, इस बार पोस्ट नहीं")
         return
 
-    images = [flux(s["image_prompt"]) for s in post["slides"]]
+    images, credits, seen = [], [], set()
+    for slide in post["slides"]:
+        name = slide.get("wiki")
+        photo = leader_photo(name) if name else None
+        if photo and photo[0] not in seen:  # एक फ़ोटो दो बार नहीं
+            seen.add(photo[0])
+            images.append(photo[0])
+            credits.append(photo[1])
+        else:
+            images.append(flux(slide["image_prompt"]))
+            credits.append(None)
+    post["photo_credits"] = credits
     stamp = datetime.now(IST).strftime("%Y%m%d-%H%M%S")
-    paths = render(post["slides"], images, Path("out") / stamp)
+    paths = render(post["slides"], images, Path("out") / stamp, post["photo_credits"])
     text = caption(post)
     Path("out", stamp, "caption.txt").write_text(text, encoding="utf-8")
     Path("out", stamp, "post.json").write_text(
