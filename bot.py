@@ -452,7 +452,31 @@ DAILY_LIMIT = 10
 SLOTS = ["08:07", "09:37", "11:07", "12:37", "14:07", "15:37", "17:07", "18:37", "20:07", "21:37"]
 
 
+def check_instagram():
+    """टोकन और ID की जाँच। टोकन कभी नहीं छपता।"""
+    token = os.getenv("IG_ACCESS_TOKEN", "").strip()
+    saved = os.getenv("IG_USER_ID", "").strip()
+    print("=== Instagram जाँच ===")
+    print("टोकन का प्रकार:", token[:3], "| लंबाई:", len(token))
+    print("IG_USER_ID सही है:", saved == "17841423566365507")
+
+    def show(label, path, **params):
+        try:
+            data = _ig("GET", path, **params)
+            print(f"{label}: {json.dumps(data, ensure_ascii=False)}".replace(token or "-", "***"))
+        except Exception as e:
+            print(f"{label}: गलती - {str(e).replace(token or '-', '***')}")
+
+    show("टोकन की जानकारी", "debug_token", input_token=token)
+    show("अनुमतियाँ", "me/permissions")
+    show("Pages", "me/accounts", fields="name,tasks,instagram_business_account{id,username}")
+    show("Instagram अकाउंट", "17841423566365507", fields="username")
+    print("=== जाँच पूरी ===")
+
+
 def check_feeds():
+    check_instagram()
+    return
     items, results = fetch()
     for source, url, found, error in results:
         print(f'{"✗ " + error if error else "✓"} | {len(found)} खबर | {source} | {url}')
