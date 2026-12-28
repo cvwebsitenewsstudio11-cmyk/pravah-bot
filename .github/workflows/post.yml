@@ -1,0 +1,58 @@
+name: Pravah Times Post
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "क्या करना है"
+        type: choice
+        options: [post, check-feeds]
+        default: post
+  schedule:
+    # भारतीय समय: 8:07, 11:07, 14:07, 17:07, 20:07
+    - cron: "7 8,11,14,17,20 * * *"
+      timezone: "Asia/Kolkata"
+    # भारतीय समय: 9:37, 12:37, 15:37, 18:37, 21:37
+    - cron: "37 9,12,15,18,21 * * *"
+      timezone: "Asia/Kolkata"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pravah-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install requests feedparser playwright
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-core
+      - name: Run
+        run: python bot.py ${{ inputs.task == 'check-feeds' && '--check-feeds' || '' }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          LIVE: ${{ vars.LIVE }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+      - name: Preview files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 7
