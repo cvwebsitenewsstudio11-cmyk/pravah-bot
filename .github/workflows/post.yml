@@ -6,7 +6,7 @@ on:
       task:
         description: "क्या करना है"
         type: choice
-        options: [post, check-feeds]
+        options: [post, preview, check-feeds]
         default: post
   schedule:
     # भारतीय समय: 8:07, 11:07, 14:07, 17:07, 20:07
@@ -14,6 +14,11 @@ on:
       timezone: "Asia/Kolkata"
     # भारतीय समय: 9:37, 12:37, 15:37, 18:37, 21:37
     - cron: "37 9,12,15,18,21 * * *"
+      timezone: "Asia/Kolkata"
+    # बैकअप: स्लॉट की पोस्ट रह गई हो तो 25 मिनट बाद दोबारा कोशिश
+    - cron: "32 8,11,14,17,20 * * *"
+      timezone: "Asia/Kolkata"
+    - cron: "2 10,13,16,19,22 * * *"
       timezone: "Asia/Kolkata"
 
 permissions:
@@ -46,7 +51,8 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-          LIVE: ${{ vars.LIVE }}
+          LIVE: ${{ inputs.task == 'preview' && 'false' || vars.LIVE || 'true' }}
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
       - name: Preview files
         if: always()
