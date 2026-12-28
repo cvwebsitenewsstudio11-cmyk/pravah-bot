@@ -390,7 +390,7 @@ def history_bytes(history):
 
 
 def _ig(method, path, **params):
-    token = os.environ["IG_ACCESS_TOKEN"]
+    token = os.environ["IG_ACCESS_TOKEN"].strip()
     host = "graph.instagram.com" if token.startswith("IG") else "graph.facebook.com"
     params["access_token"] = token
     r = requests.request(method, f"https://{host}/v26.0/{path}", timeout=90,
@@ -411,8 +411,30 @@ def _wait(container):
     raise RuntimeError("Instagram कंटेनर समय पर तैयार नहीं हुआ")
 
 
+def ig_user():
+    """टोकन से Instagram ID खुद निकालें।"""
+    if os.environ["IG_ACCESS_TOKEN"].startswith("IG"):
+        return _ig("GET", "me", fields="user_id")["user_id"]
+    fields = "instagram_business_account{id,username}"
+    try:  # User टोकन
+        pages = _ig("GET", "me/accounts", fields=fields, limit=100).get("data", [])
+    except RuntimeError:  # Page टोकन
+        pages = [_ig("GET", "me", fields=fields)]
+    accounts = [p["instagram_business_account"] for p in pages if p.get("instagram_business_account")]
+    if not accounts:
+        raise RuntimeError("इस टोकन से कोई Instagram अकाउंट नहीं दिखा: Instagram को Facebook Page से "
+                           "जोड़ें और टोकन बनाते समय Page व Instagram दोनों Allow करें")
+    saved = os.getenv("IG_USER_ID", "").strip()
+    for account in accounts:
+        if account["id"] == saved or len(accounts) == 1:
+            print("Instagram अकाउंट:", account.get("username"))
+            return account["id"]
+    names = ", ".join(str(a.get("username")) for a in accounts)
+    raise RuntimeError(f"एक से ज़्यादा अकाउंट हैं ({names}), IG_USER_ID में सही ID डालें")
+
+
 def post_carousel(image_urls, caption):
-    user = os.environ["IG_USER_ID"]
+    user = ig_user()
     children = []
     for url in image_urls:
         cid = _ig("POST", f"{user}/media", image_url=url, is_carousel_item="true")["id"]
