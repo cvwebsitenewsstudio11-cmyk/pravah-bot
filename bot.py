@@ -412,7 +412,10 @@ def _wait(container):
 
 
 def ig_user():
-    """टोकन से Instagram ID खुद निकालें।"""
+    """IG_USER_ID दी हो तो वही, नहीं तो टोकन से निकालें।"""
+    saved = os.getenv("IG_USER_ID", "").strip()
+    if saved:
+        return saved
     if os.environ["IG_ACCESS_TOKEN"].startswith("IG"):
         return _ig("GET", "me", fields="user_id")["user_id"]
     fields = "instagram_business_account{id,username}"
@@ -424,9 +427,8 @@ def ig_user():
     if not accounts:
         raise RuntimeError("इस टोकन से कोई Instagram अकाउंट नहीं दिखा: Instagram को Facebook Page से "
                            "जोड़ें और टोकन बनाते समय Page व Instagram दोनों Allow करें")
-    saved = os.getenv("IG_USER_ID", "").strip()
     for account in accounts:
-        if account["id"] == saved or len(accounts) == 1:
+        if len(accounts) == 1:
             print("Instagram अकाउंट:", account.get("username"))
             return account["id"]
     names = ", ".join(str(a.get("username")) for a in accounts)
