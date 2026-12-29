@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 from feeds import FEEDS
 
 IST = timezone(timedelta(hours=5, minutes=30))
+sys.stdout.reconfigure(line_buffering=True)
 
 
 # ==================== 1) खबर ====================
@@ -80,7 +81,10 @@ def gemini(prompt):
         r = requests.post(url, json=body, timeout=90,
                           headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
         if r.status_code in (429, 500, 503):
-            time.sleep(30 * (attempt + 1))
+            print(f"Gemini व्यस्त या सीमा पर ({r.status_code}), कोशिश {attempt + 1}/3")
+            if attempt == 2:
+                raise SystemExit(f"Gemini {r.status_code}: फ़्री सीमा या सर्वर की दिक्कत, अगले रन में कोशिश होगी")
+            time.sleep(15 * (attempt + 1))
             continue
         r.raise_for_status()
         parts = r.json()["candidates"][0]["content"]["parts"]
@@ -267,16 +271,16 @@ def stock_photo(words, used):
     """Openverse से बिना श्रेय वाली (CC0 / Public Domain) असली फ़ोटो। न मिले तो None।"""
     ua = {"User-Agent": "PravahBot/1.0 (https://pravahtimes.com)"}
     try:
-        r = requests.get("https://api.openverse.org/v1/images/", headers=ua, timeout=30,
+        r = requests.get("https://api.openverse.org/v1/images/", headers=ua, timeout=10,
                          params={"q": words, "license": "cc0,pdm", "category": "photograph",
-                                 "page_size": 10})
+                                 "page_size": 4})
         r.raise_for_status()
         for item in r.json().get("results", []):
             url = item.get("url")
             if not url or url in used or (item.get("width") or 0) < 800:
                 continue
             try:
-                img = requests.get(url, headers=ua, timeout=30)
+                img = requests.get(url, headers=ua, timeout=10)
                 img.raise_for_status()
             except requests.RequestException:
                 continue
@@ -559,8 +563,12 @@ def main():
     theme = 1 - history[-1].get("theme", 1) if history else 0
     stamp = datetime.now(IST).strftime("%Y%m%d-%H%M%S")
     post = None
+    deadline = time.time() + 7 * 60  # इसके बाद नई खबर शुरू नहीं
     for attempt in range(2):  # पहली सूची से कुछ न बने तो एक बार नई सूची
         for group in pick(items, [h["title"] for h in history[-40:]]):
+            if time.time() > deadline:
+                break
+            print("खबर पर काम:", group[0]["title"][:80])
             try:
                 draft = write_post(group)
                 if not draft:
@@ -583,7 +591,7 @@ def main():
             post = draft
             post["real_photos"] = real
             break
-        if post:
+        if post or time.time() > deadline:
             break
     if not post:
         raise RuntimeError("कोई पोस्ट नहीं बन पाई, ऊपर की लाइनें देखें")
