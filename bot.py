@@ -314,7 +314,9 @@ def make_image(slide, used):
     try:
         return flux(slide["image_prompt"]), None
     except (requests.RequestException, KeyError) as e:
-        print(f"AI चित्र नहीं बना ({type(e).__name__}), दूसरा चित्र लगेगा")
+        r = getattr(e, "response", None)  # असली वजह लॉग में दिखे
+        why = f"{r.status_code}: {r.text[:200]}" if r is not None else type(e).__name__
+        print(f"AI चित्र नहीं बना ({why}), दूसरा चित्र लगेगा")
     photo = stock_photo("india landscape", used)
     return (photo, "प्रतीकात्मक फ़ोटो") if photo else (plain_background(), "प्रतीकात्मक")
 
@@ -377,6 +379,7 @@ body{{width:1080px;height:1080px;overflow:hidden;position:relative;font-family:'
 .logo img{{display:block;height:100%;max-width:440px;object-fit:contain}}
 .ai{{position:absolute;font:400 22px Body,'Noto Sans Devanagari';color:#fff;background:#0009;padding:2px 16px;border-radius:30px;z-index:3}}
 em{{font-style:normal}}
+.box{{padding-bottom:16px}}  /* हिंदी की नीचे की मात्राओं के लिए जगह */
 p{{font-weight:400;font-family:Body,'Noto Sans Devanagari';font-size:40px;line-height:1.5;margin-top:14px}}"""
     if theme == 0:  # गहरी थीम: पूरी फ़ोटो पर हेडलाइन
         style = f"""body{{background:#111}}
@@ -387,7 +390,7 @@ p{{font-weight:400;font-family:Body,'Noto Sans Devanagari';font-size:40px;line-h
 .box{{position:absolute;left:60px;right:60px;bottom:64px;max-height:{400 if cover else 540}px;overflow:hidden;text-align:center;color:#fff}}
 .box i{{display:block;width:140px;height:10px;background:#ffd60a;margin:0 auto 26px}}
 h1{{font-size:{76 if cover else 62}px;line-height:1.28}}
-h1 em{{background:#ffd60a;color:#111;padding:0 14px}}"""
+h1 em{{background:linear-gradient(transparent 2%,#ffd60a 2%,#ffd60a 84%,transparent 84%);color:#111;padding:0 14px}}"""
         inner = f'<div class="photo"></div><div class="shade"></div>{logo}<div class="ai">{label}</div><div class="box"><i></i>{title}{body}</div>'
     else:  # पीली थीम: मेहराब में फ़ोटो
         top, height = (70, 620) if cover else (50, 450)
@@ -405,11 +408,14 @@ h1 em{{color:#c1121f}}"""
 <style>{css}{base}{style}</style><body>{inner}"""
 
 
-# टेक्स्ट लंबा हो तो कटने की जगह थोड़ा छोटा हो जाए
+# टेक्स्ट लंबा हो तो थोड़ा छोटा करें, पर पढ़ने लायक आकार से छोटा कभी नहीं
 FIT = """() => { const b=document.querySelector('.box'), h=b.querySelector('h1'), p=b.querySelector('p');
 const size=e=>parseFloat(getComputedStyle(e).fontSize);
-for(let i=0;i<30 && b.scrollHeight>b.clientHeight;i++){h.style.fontSize=(size(h)-3)+'px';
-if(p&&size(p)>26)p.style.fontSize=(size(p)-1)+'px';} return b.scrollHeight<=b.clientHeight; }"""
+const over=()=>b.scrollHeight>b.clientHeight+1;
+for(let i=0;i<30 && over();i++){
+if(size(h)>44)h.style.fontSize=(size(h)-3)+'px';
+if(p&&size(p)>28)p.style.fontSize=(size(p)-1)+'px';}
+return !over(); }"""
 
 
 def render(slides, images, out_dir, real, theme):
