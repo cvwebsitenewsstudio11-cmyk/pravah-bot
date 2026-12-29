@@ -9,16 +9,11 @@ on:
         options: [post, preview, check-feeds]
         default: post
   schedule:
-    # भारतीय समय: 8:07, 11:07, 14:07, 17:07, 20:07
-    - cron: "7 8,11,14,17,20 * * *"
+    # भारतीय समय: हर घंटे, सुबह 7:07 से रात 9:07 (15 पोस्ट)
+    - cron: "7 7-21 * * *"
       timezone: "Asia/Kolkata"
-    # भारतीय समय: 9:37, 12:37, 15:37, 18:37, 21:37
-    - cron: "37 9,12,15,18,21 * * *"
-      timezone: "Asia/Kolkata"
-    # बैकअप: स्लॉट की पोस्ट रह गई हो तो 25 मिनट बाद दोबारा कोशिश
-    - cron: "32 8,11,14,17,20 * * *"
-      timezone: "Asia/Kolkata"
-    - cron: "2 10,13,16,19,22 * * *"
+    # बैकअप: पोस्ट रह गई हो तो 30 मिनट बाद
+    - cron: "37 7-21 * * *"
       timezone: "Asia/Kolkata"
 
 permissions:
