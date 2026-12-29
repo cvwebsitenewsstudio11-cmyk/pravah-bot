@@ -77,10 +77,13 @@ def gemini(prompt):
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json"}}
+    backup = url.replace(MODEL, "gemini-flash-lite-latest")
+    busy = False
     for attempt in range(3):
-        r = requests.post(url, json=body, timeout=90,
+        r = requests.post(backup if attempt and busy else url, json=body, timeout=90,
                           headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
         if r.status_code in (429, 500, 503):
+            busy = True
             print(f"Gemini व्यस्त या सीमा पर ({r.status_code}), कोशिश {attempt + 1}/3")
             if attempt == 2:
                 raise SystemExit(f"Gemini {r.status_code}: फ़्री सीमा या सर्वर की दिक्कत, अगले रन में कोशिश होगी")
@@ -89,7 +92,12 @@ def gemini(prompt):
         r.raise_for_status()
         parts = r.json()["candidates"][0]["content"]["parts"]
         try:
-            return json.loads("".join(p.get("text", "") for p in parts), strict=False)
+            data = json.loads("".join(p.get("text", "") for p in parts), strict=False)
+            if isinstance(data, list) and data and isinstance(data[0], dict):
+                data = data[0]
+            if isinstance(data, dict):
+                return data
+            print(f"Gemini का जवाब गलत ढाँचे में, दोबारा कोशिश ({attempt + 1}/3)")
         except json.JSONDecodeError:
             print(f"Gemini का JSON टूटा मिला, दोबारा कोशिश ({attempt + 1}/3)")
     raise RuntimeError("Gemini से सही जवाब नहीं मिला")
@@ -293,6 +301,24 @@ def stock_photo(words, used):
     return None
 
 
+def plain_background():
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080">'
+           '<defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#24145c"/>'
+           '<stop offset="1" stop-color="#c1121f"/></linearGradient></defs>'
+           '<rect width="1080" height="1080" fill="url(#g)"/></svg>')
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def make_image(slide, used):
+    """AI चित्र; न बने तो भारत की कोई खुली फ़ोटो, वह भी न मिले तो सादा रंग।"""
+    try:
+        return flux(slide["image_prompt"]), None
+    except (requests.RequestException, KeyError) as e:
+        print(f"AI चित्र नहीं बना ({type(e).__name__}), दूसरा चित्र लगेगा")
+    photo = stock_photo("india landscape", used)
+    return (photo, "प्रतीकात्मक फ़ोटो") if photo else (plain_background(), "प्रतीकात्मक")
+
+
 def _asset(name, url):
     """assets/ में फ़ाइल न हो तो एक बार डाउनलोड करें। न मिले तो None।"""
     path = ASSETS / name
@@ -332,7 +358,10 @@ def brand():
 def _headline(slide):
     """हेडलाइन में खास शब्द पीले रंग में।"""
     title = html.escape(slide["headline"])
-    key = html.escape(slide.get("highlight") or "")
+    word = slide.get("highlight") or ""
+    if isinstance(word, list):
+        word = str(word[0]) if word else ""
+    key = html.escape(str(word))
     return title.replace(key, f"<em>{key}</em>", 1) if key and key in title else title
 
 
@@ -581,8 +610,10 @@ def main():
                     if not photo and slide.get("search"):
                         photo = stock_photo(slide["search"], used_files)
                         label = "प्रतीकात्मक फ़ोटो" if photo else None
+                    if not photo:
+                        photo, label = make_image(slide, used_files)
                     real.append(label)
-                    images.append(photo or flux(slide["image_prompt"]))
+                    images.append(photo)
                 paths = render(draft["slides"], images, Path("out") / stamp, real, theme)
             except (RuntimeError, KeyError, TypeError, ValueError, AttributeError,
                     requests.RequestException) as e:
