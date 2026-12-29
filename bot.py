@@ -73,21 +73,31 @@ def fetch():
     return items, results
 
 
+# एक मॉडल व्यस्त हो तो अगला; जो आख़िरी बार चला वही पहले
+MODELS = list(dict.fromkeys([MODEL, "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
+                             "gemini-flash-latest"]))
+
+
 def gemini(prompt):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json"}}
-    backup = url.replace(MODEL, "gemini-flash-lite-latest")
-    busy = False
-    for attempt in range(3):
-        r = requests.post(backup if attempt and busy else url, json=body, timeout=90,
-                          headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-        if r.status_code in (429, 500, 503):
-            busy = True
-            print(f"Gemini व्यस्त या सीमा पर ({r.status_code}), कोशिश {attempt + 1}/3")
-            if attempt == 2:
-                raise SystemExit(f"Gemini {r.status_code}: फ़्री सीमा या सर्वर की दिक्कत, अगले रन में कोशिश होगी")
-            time.sleep(15 * (attempt + 1))
+    start, broken = time.time(), 0
+    for attempt in range(8):
+        model = MODELS[0]
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                json=body, timeout=60, headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+            status = r.status_code
+        except (requests.Timeout, requests.ConnectionError) as e:
+            status = type(e).__name__
+        # 404: यह मॉडल उपलब्ध नहीं; बाकी: व्यस्त या सीमा पर
+        if status in (404, 429, 500, 502, 503, 504, "ReadTimeout", "ConnectTimeout", "ConnectionError"):
+            print(f"Gemini {model} नहीं चला ({status}), कोशिश {attempt + 1}/8")
+            MODELS.append(MODELS.pop(0))
+            if attempt == 7 or time.time() - start > 240:
+                break
+            time.sleep(min(5 * (attempt + 1), 30))
             continue
         r.raise_for_status()
         parts = r.json()["candidates"][0]["content"]["parts"]
@@ -97,10 +107,14 @@ def gemini(prompt):
                 data = data[0]
             if isinstance(data, dict):
                 return data
-            print(f"Gemini का जवाब गलत ढाँचे में, दोबारा कोशिश ({attempt + 1}/3)")
+            print(f"Gemini का जवाब गलत ढाँचे में, दोबारा कोशिश")
+            broken += 1
         except json.JSONDecodeError:
-            print(f"Gemini का JSON टूटा मिला, दोबारा कोशिश ({attempt + 1}/3)")
-    raise RuntimeError("Gemini से सही जवाब नहीं मिला")
+            print(f"Gemini का JSON टूटा मिला, दोबारा कोशिश")
+            broken += 1
+        if broken >= 3:
+            raise RuntimeError("Gemini से सही जवाब नहीं मिला")
+    raise SystemExit("Gemini के सारे मॉडल व्यस्त या सीमा पर हैं, अगले रन में कोशिश होगी")
 
 
 def trends():
